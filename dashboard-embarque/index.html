@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard de Embarque</title>
+<link rel="stylesheet" href="style.css">
+<script src="vendor/xlsx.full.min.js"></script>
+<script src="vendor/chart.umd.js"></script>
+</head>
+<body>
+<header class="top">
+  <div class="wrap top-in">
+    <div>
+      <h1>Dashboard de Embarque</h1>
+      <p class="sub" id="subtitle">Envie a planilha (.xlsx, .xls ou .csv) para gerar o painel</p>
+    </div>
+    <button class="btn ghost" id="btn-new" hidden>Trocar arquivo</button>
+  </div>
+</header>
+
+<main class="wrap">
+  <section id="upload">
+    <label class="drop" id="drop" for="file">
+      <input type="file" id="file" accept=".xlsx,.xlsm,.xls,.csv">
+      <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 16V4m0 0-4 4m4-4 4 4"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+      <strong>Arraste o arquivo aqui ou clique para escolher</strong>
+      <span>O arquivo é lido apenas no seu navegador — nada é enviado para servidor.</span>
+    </label>
+    <p class="err" id="err" hidden></p>
+  </section>
+
+  <section id="dash" hidden>
+    <nav class="tabs" id="tabs" role="tablist"></nav>
+
+    <div class="panel" id="p-dia" hidden>
+      <h2 id="dia-title">Embarque do dia</h2>
+      <div class="kpis" id="dia-kpis"></div>
+      <div class="grid2">
+        <div class="card"><h3>Ocupação por tipo</h3><div class="ch sm"><canvas id="c-dia-tipo"></canvas></div></div>
+        <div class="card"><h3>Veículos por modelo</h3><div class="ch sm"><canvas id="c-dia-modelo"></canvas></div></div>
+      </div>
+      <div class="card">
+        <div class="card-h">
+          <h3>Ocupação por veículo</h3>
+          <div class="legend">
+            <span><i style="background:var(--bad)"></i>&lt; 65%</span>
+            <span><i style="background:var(--warn)"></i>65% – 85%</span>
+            <span><i style="background:var(--good)"></i>≥ 85%</span>
+          </div>
+        </div>
+        <div class="ch" id="ch-ocup"><canvas id="c-dia-ocup"></canvas></div>
+      </div>
+      <div class="card">
+        <div class="card-h">
+          <h3>Detalhamento</h3>
+          <div class="ctrls">
+            <select id="f-tipo"><option value="">Todos os tipos</option></select>
+            <input type="search" id="f-busca" placeholder="Buscar placa, destino, romaneio…">
+          </div>
+        </div>
+        <div class="tbl-wrap"><table id="t-dia"></table></div>
+      </div>
+    </div>
+
+    <div class="panel" id="p-mes" hidden>
+      <h2>Evolução mensal</h2>
+      <div class="kpis" id="mes-kpis"></div>
+      <div class="grid3" id="mes-cards"></div>
+      <div class="card" id="mes-tipo-card" hidden>
+        <div class="card-h">
+          <h3>Batido x Paletizado por mês</h3>
+          <div class="ctrls"><select id="f-mes-met"></select></div>
+        </div>
+        <div class="ch"><canvas id="c-mes-tipo"></canvas></div>
+      </div>
+    </div>
+
+    <div class="panel" id="p-diario" hidden>
+      <h2>Diário do mês</h2>
+      <div class="kpis" id="diario-kpis"></div>
+      <div class="card">
+        <div class="card-h">
+          <h3 id="diario-h">Por dia</h3>
+          <div class="ctrls"><select id="f-diario-met"></select></div>
+        </div>
+        <div class="ch"><canvas id="c-diario"></canvas></div>
+      </div>
+    </div>
+
+    <div class="panel" id="p-exp" hidden>
+      <h2>Explorar planilha</h2>
+      <div class="card">
+        <div class="ctrls wide">
+          <label>Aba <select id="x-sheet"></select></label>
+          <label>Agrupar por <select id="x-dim"></select></label>
+          <label>Valor <select id="x-met"></select></label>
+          <label>Cálculo <select id="x-agg"><option value="sum">Soma</option><option value="avg">Média</option><option value="count">Contagem</option></select></label>
+        </div>
+        <p class="hint" id="x-hint"></p>
+        <div class="ch"><canvas id="c-exp"></canvas></div>
+      </div>
+      <div class="card"><div class="tbl-wrap"><table id="t-exp"></table></div></div>
+    </div>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
