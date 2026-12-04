@@ -1,0 +1,10 @@
+# Site estático: o Python roda no navegador (stlite/Pyodide), sem build.
+[build]
+  publish = "."
+  command = ""
+
+[[headers]]
+  for = "/*.py"
+  [headers.values]
+    Content-Type = "text/plain; charset=utf-8"
+    Cache-Control = "no-cache"

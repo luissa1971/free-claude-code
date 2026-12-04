@@ -113,6 +113,10 @@ markers = [
 [tool.ty.environment]
 python-version = "3.14"
 
+[tool.ty.src]
+# dashboard-balanca is a standalone static app (own requirements.txt, runs in the browser)
+exclude = ["dashboard-balanca"]
+
 [tool.ty.analysis]
 # Optional voice_local extra: torch, transformers, librosa for local whisper transcription
 # Optional voice extra: nvidia-riva-client for nvidia_nim transcription provider
