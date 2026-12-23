@@ -581,6 +581,7 @@ free-claude-code/
 ├── messaging/             # MessagingPlatform ABC + Discord/Telegram bots, commands, voice, session management
 ├── config/                # Settings, NIM config, logging
 ├── cli/                   # CLI session and process management
+├── trading/               # Standalone trading engine, see trading/README.md
 └── tests/                 # Pytest test suite
 ```
 

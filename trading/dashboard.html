@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Painel de negociação</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#f9f9f9, #0b0b0b); --surface: light-dark(#ffffff, #191919);
+  --ink: light-dark(#191919, #efefef); --muted: light-dark(#666666, #9c9c9c);
+  --grid: light-dark(#e7e7e7, #303030); --axis: light-dark(#c2c2c2, #474747);
+  --series-1: light-dark(#257de0, #338ced); --series-2: light-dark(#f47230, #e76624);
+  --good: #0aac23; --warning: #fbb315; --critical: #dc3c3d;
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 20px; background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, sans-serif; }
+main { max-width: 1240px; margin: auto; display: grid; gap: 14px; grid-template-columns: repeat(12, 1fr); }
+header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; }
+h1 { font-size: 19px; margin: 0; } h2 { font-size: 13px; margin: 0 0 10px; }
+section { background: var(--surface); border: 1px solid var(--grid); border-radius: 8px; padding: 14px; min-width: 0; overflow-x: auto; }
+.w12 { grid-column: span 12; } .w8 { grid-column: span 8; } .w6 { grid-column: span 6; } .w4 { grid-column: span 4; }
+.muted { color: var(--muted); }
+#tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 16px; }
+.tile b { display: block; font-size: 23px; font-weight: 600; } .tile span { color: var(--muted); font-size: 12px; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 5px 10px 5px 0; border-bottom: 1px solid var(--grid); vertical-align: top; }
+th { color: var(--muted); font-weight: 500; font-size: 12px; } td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
+.legend { display: flex; gap: 16px; color: var(--muted); font-size: 12px; margin-bottom: 6px; }
+.legend i { display: inline-block; width: 14px; height: 2px; margin: 0 6px 3px 0; }
+#plot { position: relative; } svg { display: block; width: 100%; height: 260px; }
+#tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--axis); border-radius: 6px; padding: 6px 9px; font-size: 12px; white-space: pre; display: none; }
+#banner { grid-column: 1 / -1; border: 1px solid var(--critical); border-radius: 8px; padding: 10px 14px; background: var(--surface); }
+summary { cursor: pointer; color: var(--muted); margin-top: 8px; }
+@media (max-width: 860px) { .w8, .w6, .w4 { grid-column: span 12; } body { padding: 12px; } }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Painel de negociação</h1><span id="mode"></span><span id="clock" class="muted"></span></header>
+  <div id="banner" role="alert" hidden></div>
+  <section class="w12"><div id="tiles"></div></section>
+  <section class="w8">
+    <h2>Patrimônio e comparação com comprar e manter (US$)</h2>
+    <div class="legend"><span><i style="background:var(--series-1)"></i>Estratégia</span><span><i style="background:var(--series-2)"></i>Comprar e manter</span></div>
+    <div id="plot"><svg id="chart" role="img" aria-label="Patrimônio da estratégia e de comprar e manter ao longo da sessão"></svg><div id="tip"></div></div>
+    <details><summary>Ver como tabela</summary><div id="curve"></div></details>
+  </section>
+  <section class="w4"><h2>Risco</h2><div id="risk"></div></section>
+  <section class="w6"><h2>Nós de sinal</h2><div id="modules"></div></section>
+  <section class="w6"><h2>Telemetria de execução</h2><div id="execution"></div></section>
+  <section class="w12"><h2>Posições abertas</h2><div id="positions"></div></section>
+  <section class="w6"><h2>Cobertura de mercado</h2><div id="coverage"></div></section>
+  <section class="w6"><h2>Fontes de dados</h2><div id="feeds"></div></section>
+  <section class="w12"><h2>Sinais atuais</h2><div id="signals"></div></section>
+  <section class="w12"><h2>Eventos recentes</h2><div id="events"></div></section>
+</main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const NAMES = { order_flow: "Fluxo de ordens", momentum: "Momento", volatility: "Volatilidade", whales: "Baleias", arbitrage: "Arbitragem", signal_router: "Roteador de sinais" };
+const MODES = { demo: "Demonstração com preços sintéticos", paper: "Dinheiro virtual", testnet: "Rede de teste", live: "AO VIVO: dinheiro real" };
+const KINDS = { fill: "Execução", rejected: "Rejeitada", halt: "Parada" };
+const num = (v, d = 2) => v == null ? "–" : v.toLocaleString("pt-BR", { minimumFractionDigits: d, maximumFractionDigits: d });
+const usd = (v) => v == null ? "–" : (v < 0 ? "−" : "") + "US$ " + num(Math.abs(v));
+const signed = (v, f) => (v > 0 ? "+" : "") + f(v);
+const pct = (v) => num(v * 100) + "%";
+const when = (ts) => ts ? new Date(ts * 1000).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "–";
+
+function el(tag, text, cls) {
+  const node = document.createElement(tag);
+  if (text != null) node.textContent = text;
+  if (cls) node.className = cls;
+  return node;
+}
+function status(color, text) {
+  const node = el("span"), dot = el("span", null, "dot");
+  dot.style.background = `var(--${color})`;
+  node.append(dot, text);
+  return node;
+}
+// Columns whose title starts with "#" are numeric.
+function table(id, columns, rows, empty) {
+  if (!rows.length) return $(id).replaceChildren(el("span", empty, "muted"));
+  const root = el("table"), head = el("tr"), body = el("tbody"), top = el("thead");
+  columns.forEach((c) => head.append(el("th", c.replace("#", ""), c[0] === "#" ? "n" : "")));
+  rows.forEach((cells) => {
+    const row = el("tr");
+    cells.forEach((cell, i) => {
+      const td = el("td", null, columns[i][0] === "#" ? "n" : "");
+      td.append(cell);
+      row.append(td);
+    });
+    body.append(row);
+  });
+  top.append(head); root.append(top, body); $(id).replaceChildren(root);
+}
+
+let curve = [], scale = null;
+function svg(tag, attributes) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+  return node;
+}
+function draw() {
+  const chart = $("chart"), width = chart.clientWidth, height = 260;
+  const left = 64, right = 12, top = 8, bottom = 24;
+  chart.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  chart.replaceChildren();
+  scale = null;
+  if (curve.length < 2) return;
+  const values = curve.flatMap((p) => [p.equity, p.benchmark]);
+  let low = Math.min(...values), high = Math.max(...values);
+  const pad = (high - low || high * 0.01) * 0.06;
+  low -= pad; high += pad;
+  const start = curve[0].ts, end = curve.at(-1).ts;
+  const x = (ts) => left + (ts - start) / (end - start || 1) * (width - left - right);
+  const y = (v) => top + (high - v) / (high - low) * (height - top - bottom);
+  const label = (text, attributes) => {
+    const node = svg("text", { fill: "var(--muted)", "font-size": 11, ...attributes });
+    node.textContent = text; chart.append(node);
+  };
+  for (let i = 0; i < 5; i++) {
+    const value = low + (high - low) * i / 4;
+    chart.append(svg("line", { x1: left, x2: width - right, y1: y(value), y2: y(value), stroke: "var(--grid)" }));
+    label(num(value, high - low < 20 ? 2 : 0), { x: left - 8, y: y(value) + 4, "text-anchor": "end" });
+  }
+  label(when(start), { x: left, y: height - 6 });
+  label(when(end), { x: width - right, y: height - 6, "text-anchor": "end" });
+  for (const [key, color] of [["benchmark", 2], ["equity", 1]]) {
+    const d = curve.map((p, i) => `${i ? "L" : "M"}${x(p.ts).toFixed(1)} ${y(p[key]).toFixed(1)}`).join("");
+    chart.append(svg("path", { d, fill: "none", stroke: `var(--series-${color})`, "stroke-width": 2, "stroke-linejoin": "round" }));
+  }
+  const cross = svg("line", { y1: top, y2: height - bottom, stroke: "var(--axis)", visibility: "hidden" });
+  chart.append(cross);
+  scale = { x, cross, start, end, left, right, width };
+}
+$("plot").addEventListener("pointermove", (event) => {
+  if (!scale) return;
+  const box = $("chart").getBoundingClientRect(), px = event.clientX - box.left;
+  const ts = scale.start + (px - scale.left) / (scale.width - scale.left - scale.right) * (scale.end - scale.start);
+  const point = curve.reduce((a, b) => Math.abs(b.ts - ts) < Math.abs(a.ts - ts) ? b : a);
+  const at = scale.x(point.ts), tip = $("tip");
+  for (const [key, value] of [["x1", at], ["x2", at], ["visibility", "visible"]]) scale.cross.setAttribute(key, value);
+  tip.textContent = `${when(point.ts)}\nEstratégia: ${usd(point.equity)}\nComprar e manter: ${usd(point.benchmark)}`;
+  tip.style.display = "block";
+  tip.style.left = Math.max(0, Math.min(at + 10, scale.width - tip.offsetWidth)) + "px";
+  tip.style.top = "12px";
+});
+$("plot").addEventListener("pointerleave", () => {
+  $("tip").style.display = "none";
+  scale?.cross.setAttribute("visibility", "hidden");
+});
+addEventListener("resize", draw);
+
+function render(s) {
+  $("mode").replaceChildren(status(s.environment === "live" ? "critical" : "good", MODES[s.environment]));
+  $("clock").textContent = "Atualizado em " + when(s.ts);
+  const halted = s.risk.halt_reason;
+  $("banner").hidden = !halted;
+  $("banner").textContent = halted ? "⚠ Motor parado: " + halted : "";
+  const active = s.modules.filter((m) => !m.error).length;
+  $("tiles").replaceChildren(...[
+    ["Patrimônio líquido", usd(s.equity), "Caixa " + usd(s.cash)],
+    ["Crescimento do portfólio", signed(s.growth, pct), "desde o capital inicial"],
+    ["Resultado da sessão", signed(s.session_pnl, usd), signed(s.session_return, pct)],
+    ["Contra comprar e manter", signed((s.session_return - s.benchmark_return) * 100, num) + " p.p.", "mercado " + signed(s.benchmark_return, pct)],
+    ["Resultado realizado", signed(s.realized, usd), "taxas " + usd(s.fees)],
+    ["Nós de sinal ativos", `${active + 1} de ${s.modules.length + 1}`, `${s.signals.length} sinais agora`],
+  ].map(([name, value, note]) => {
+    const tile = el("div", null, "tile");
+    tile.append(el("span", name), el("b", value), el("span", note));
+    return tile;
+  }));
+  curve = s.curve; draw();
+  const stride = Math.ceil(curve.length / 20) || 1;
+  table("curve", ["Quando", "#Estratégia", "#Comprar e manter"], curve.filter((_, i) => i % stride === 0 || i === curve.length - 1).map((p) => [when(p.ts), usd(p.equity), usd(p.benchmark)]), "Sem dados ainda.");
+  const limit = (name, value, max) => [name, pct(value), pct(max), value >= max ? status("critical", "No limite") : value >= 0.75 * max ? status("warning", "Atenção") : status("good", "Normal")];
+  table("risk", ["Limite", "#Atual", "#Máximo", "Estado"], [
+    limit("Queda desde o pico", s.risk.drawdown, s.risk.max_drawdown),
+    limit("Perda do dia", s.risk.daily_loss, s.risk.max_daily_loss),
+    limit("Exposição", s.risk.exposure, s.risk.max_exposure),
+  ]);
+  table("modules", ["Módulo", "#Sinais", "#Latência (ms)", "Estado"], [
+    ...s.modules.map((m) => [NAMES[m.name] ?? m.name, String(m.signals), num(m.latency_ms), m.error ? status("critical", m.error) : status("good", "Ativo")]),
+    [NAMES.signal_router, String(s.router.length), "–", status("good", "Ativo")],
+  ]);
+  const e = s.execution;
+  table("execution", ["Medida", "#Valor"], [
+    ["Ordens enviadas", String(e.submitted)], ["Executadas", String(e.filled)], ["Rejeitadas", String(e.rejected)],
+    ["Latência média", num(e.latency_ms) + " ms"], ["Custo médio contra o preço médio", num(e.slippage_bps) + " bps"],
+  ]);
+  table("positions", ["Ativo", "#Quantidade", "#Entrada", "#Preço", "#Valor", "#Resultado"], s.positions.map((p) => [p.symbol, num(p.quantity, 6), num(p.entry_price), num(p.price), usd(p.value), signed(p.unrealized, usd)]), "Nenhuma posição aberta.");
+  table("coverage", ["Ativo", "Classe", "#Preço", "#Barras", "Praças"], s.coverage.map((c) => [c.symbol, c.asset_class === "crypto" ? "Cripto" : "Ação", c.price == null ? "fechado ou sem dados" : num(c.price), String(c.bars), c.venues.join(", ") || "–"]), "Aguardando dados.");
+  table("feeds", ["Fonte", "Última leitura", "Estado"], Object.entries(s.feeds).map(([name, f]) => [name, when(f.last_success), f.error ? status("critical", f.error) : status("good", "Conectada")]), "Nenhuma fonte.");
+  table("signals", ["Módulo", "Ativo", "#Pontuação", "#Confiança", "Motivo"], s.signals.map((g) => [NAMES[g.module] ?? g.module, g.symbol, signed(g.score, num), pct(g.confidence), g.reason]), "Nenhum sinal: os módulos ainda acumulam histórico.");
+  table("events", ["Quando", "Tipo", "Detalhe"], s.events.slice(0, 25).map((v) => [when(v.ts), KINDS[v.kind] ?? v.kind, v.text]), "Nenhuma ordem ainda.");
+}
+async function refresh() {
+  try {
+    const response = await fetch("/api/state", { cache: "no-store" });
+    if (!response.ok) throw new Error(response.status);
+    render(await response.json());
+  } catch {
+    $("banner").hidden = false;
+    $("banner").textContent = "⚠ Sem conexão com o motor. Os números abaixo podem estar desatualizados.";
+  }
+  setTimeout(refresh, 2000);
+}
+refresh();
+</script>
+</body>
+</html>
